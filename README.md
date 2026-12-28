@@ -69,3 +69,8 @@ dotnet publish -c Release -r win-x64 --self-contained false -p:PublishSingleFile
 - `app\一键日常.exe` → 使用留存的 2026-12-25 构建产物（263,741 字节）
 
 `-SelfTest` 已通过（除 OneDragon 迁移后需自动探测的路径外，全部检查项 OK）。
+
+## 开发日志
+
+`docs\开发日志\` 是从原工作区 `.workbuddy-ai\memory\` 一并还原的逐日改动记录（2026-10-23 ~ 2026-12-15），
+记录了每个阶段为什么这么改（例如鸣潮为何停用、封禁检测为何移除、OneDragon 补点看门狗的由来）。
