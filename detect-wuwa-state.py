@@ -49,6 +49,15 @@ TPL_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'login-conne
 LOGIN_THRESH = 0.80
 
 
+def imread_u(path):
+    """cv2.imread 在部分 OpenCV 构建下读不了含中文的路径（本目录就叫「一键日常」），
+    统一走 np.fromfile + imdecode，中英文路径都能读。"""
+    try:
+        return cv2.imdecode(np.fromfile(path, dtype=np.uint8), cv2.IMREAD_COLOR)
+    except Exception:
+        return cv2.imread(path, cv2.IMREAD_COLOR)
+
+
 def out(state, ban=False, bright=0.0, dark_btn=False, msg='', rect=None, richness=0.0, hud_bar=False):
     # 使用 ensure_ascii=True（纯 ASCII \uXXXX），避免 PowerShell 5.1 按 GBK 读 UTF-8 时中文乱码
     print(json.dumps({
@@ -235,7 +244,7 @@ def _locate_login(window_rgb, tpl):
 
 def run_watch(target_pid, timeout_sec, need_streak, interval_sec):
     """单进程常驻监视模式：只启动一次 Python、只导入一次 cv2，避免进 3D 世界后反复起进程被游戏/反作弊卡住。"""
-    tpl = cv2.imread(TPL_PATH, cv2.IMREAD_COLOR) if os.path.exists(TPL_PATH) else None
+    tpl = imread_u(TPL_PATH) if os.path.exists(TPL_PATH) else None
     deadline = time.time() + max(30, timeout_sec)
     in_game_streak = 0
     ever_in_game = False
@@ -421,7 +430,7 @@ def main():
             path = argv[argv.index('--image') + 1]
         except IndexError:
             return out('loading', msg='--image 缺少路径')
-        bgr = cv2.imread(path, cv2.IMREAD_COLOR)
+        bgr = imread_u(path)
         if bgr is None:
             return out('loading', msg='读不到图片：%s' % path)
         rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)

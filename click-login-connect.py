@@ -48,6 +48,15 @@ TPL_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'login-conne
 THRESH = 0.80
 
 
+def imread_u(path):
+    """cv2.imread 在部分 OpenCV 构建下读不了含中文的路径（本目录就叫「一键日常」），
+    统一走 np.fromfile + imdecode，中英文路径都能读。"""
+    try:
+        return cv2.imdecode(np.fromfile(path, dtype=np.uint8), cv2.IMREAD_COLOR)
+    except Exception:
+        return cv2.imread(path, cv2.IMREAD_COLOR)
+
+
 def out(ok, clicked=False, x=0, y=0, score=0.0, msg=''):
     print(json.dumps({'ok': bool(ok), 'clicked': bool(clicked), 'x': int(x),
                       'y': int(y), 'score': round(float(score), 3),
@@ -189,7 +198,7 @@ def main():
 
     if not os.path.exists(TPL_PATH):
         return out(False, msg='模板缺失：%s' % TPL_PATH)
-    tpl = cv2.imread(TPL_PATH, cv2.IMREAD_COLOR)
+    tpl = imread_u(TPL_PATH)
     if tpl is None:
         return out(False, msg='模板读取失败')
 
@@ -199,7 +208,7 @@ def main():
             path = argv[argv.index('--image') + 1]
         except IndexError:
             return out(False, msg='--image 缺少路径')
-        bgr = cv2.imread(path, cv2.IMREAD_COLOR)
+        bgr = imread_u(path)
         if bgr is None:
             return out(False, msg='读不到图片')
         f = locate_login(bgr, tpl)
