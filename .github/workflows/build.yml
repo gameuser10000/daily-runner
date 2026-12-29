@@ -39,12 +39,14 @@ jobs:
           Add-Type @'
           using System;using System.Runtime.InteropServices;using System.Text;
           public static class Res{
-          [DllImport("kernel32.dll",SetLastError=true)] static extern IntPtr LoadLibraryEx(string f,IntPtr h,uint fl);
-          [DllImport("kernel32.dll")] static extern IntPtr FindResource(IntPtr m,IntPtr n,IntPtr t);
+          // 必须显式 Unicode：exe 文件名含中文，默认 ANSI 封送在非 936 代码页的机器上会变成 '?' 而加载失败
+          [DllImport("kernel32.dll",SetLastError=true,CharSet=CharSet.Unicode)] static extern IntPtr LoadLibraryEx(string f,IntPtr h,uint fl);
+          [DllImport("kernel32.dll",SetLastError=true,CharSet=CharSet.Unicode)] static extern IntPtr FindResource(IntPtr m,IntPtr n,IntPtr t);
           [DllImport("kernel32.dll")] static extern IntPtr LoadResource(IntPtr m,IntPtr r);
           [DllImport("kernel32.dll")] static extern IntPtr LockResource(IntPtr d);
           [DllImport("kernel32.dll")] static extern uint SizeofResource(IntPtr m,IntPtr r);
-          public static string M(string p){IntPtr m=LoadLibraryEx(p,IntPtr.Zero,0x12);if(m==IntPtr.Zero)return "LOADFAIL";
+          public static string M(string p){IntPtr m=LoadLibraryEx(p,IntPtr.Zero,0x12);
+          if(m==IntPtr.Zero)return "LOADFAIL:"+Marshal.GetLastWin32Error();
           IntPtr r=FindResource(m,new IntPtr(1),new IntPtr(24));if(r==IntPtr.Zero)return "NO_MANIFEST";
           byte[] b=new byte[SizeofResource(m,r)];Marshal.Copy(LockResource(LoadResource(m,r)),b,0,b.Length);
           return Encoding.UTF8.GetString(b);} }
