@@ -296,6 +296,29 @@ function Test-AnyProcAlive {
     return $false
 }
 
+# 按安装目录判断某个软件还有没有活着的进程。
+# 起因：OneDragon v2.6 的 OneDragon-Launcher.exe 只是引导器，它会拉起
+# .venv\Scripts\pythonw.exe 之后自己退出。拿启动器 PID 判活会在一条龙刚开跑时
+# 就误判"面板意外退出"，接着 Stop-AppTree 按目录把真正的进程连游戏一起杀掉。
+function Test-AppAliveByBase {
+    param([string]$BaseDir, [int]$SeedPid = 0, [string[]]$ExtraProcNames = @())
+
+    if ($SeedPid -gt 0 -and (Test-PidAlive $SeedPid)) { return $true }
+
+    if ($BaseDir -and (Test-Path -LiteralPath $BaseDir)) {
+        try {
+            $hit = Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
+                $_.ProcessId -ne $PID -and $_.ExecutablePath -and
+                $_.ExecutablePath.StartsWith($BaseDir, [System.StringComparison]::OrdinalIgnoreCase)
+            } | Select-Object -First 1
+            if ($hit) { return $true }
+        } catch {}
+    }
+
+    foreach ($n in $ExtraProcNames) { if ($n -and (Test-ProcAlive $n)) { return $true } }
+    return $false
+}
+
 function Stop-AppTree {
     param([string]$BaseDir, [string]$Label, [string[]]$ProcNames = @())
 
@@ -682,7 +705,8 @@ function Invoke-AppTaskOnce {
             $lastShowAt = Get-Date
             $shown = Show-GameWindow -ProcName $GameProc
             if ($shown -and -not $showNotified) {
-                Write-Log '  ok-ww 抓不到画面，已把游戏窗口恢复显示并切到前台（后续静默重试）' 'WARN'
+                # 这段是 ok 框架通用逻辑（ok-ww / ok-nte 都走这里），标签必须用 $Label
+                Write-Log "  $Label 抓不到画面，已把游戏窗口恢复显示并切到前台（后续静默重试）" 'WARN'
                 $showNotified = $true
             }
         }
@@ -1127,6 +1151,17 @@ function Wait-ProcGone {
     return (-not (Test-ProcAlive $ProcName))
 }
 
+# 按安装目录等待退出：OneDragon 真正的进程是 .venv 里的 pythonw，只等启动器名会漏掉。
+function Wait-AppGone {
+    param([string]$BaseDir, [string[]]$ProcNames = @(), [int]$WaitSec = 20)
+    $deadline = (Get-Date).AddSeconds($WaitSec)
+    while ((Get-Date) -lt $deadline) {
+        if (-not (Test-AppAliveByBase -BaseDir $BaseDir -ExtraProcNames $ProcNames)) { return $true }
+        Start-Sleep -Milliseconds 500
+    }
+    return (-not (Test-AppAliveByBase -BaseDir $BaseDir -ExtraProcNames $ProcNames))
+}
+
 # ============ 保留代码：绝区零 OneDragon 一条龙（2026-12-02 起暂时移除） ============
 # 按用户要求走 GUI 面板流程：
 #   打开桌面「绝区零一条龙」面板（无参数启动） -> 等面板出现 ->
@@ -1142,7 +1177,7 @@ function Invoke-ZZZStage {
 
     # 清场：面板模式和一条龙共用运行锁，先退出旧实例
     Stop-AppTree -BaseDir $CFG.ZzzBase -Label 'OneDragon' -ProcNames @($CFG.ZzzProc)
-    if (-not (Wait-ProcGone $CFG.ZzzProc 20)) {
+    if (-not (Wait-AppGone -BaseDir $CFG.ZzzBase -ProcNames @('OneDragon-Launcher', 'OneDragon-RuntimeLauncher', 'OneDragon') -WaitSec 25)) {
         Write-Log '  OneDragon 无法关闭' 'ERROR'
         return 'fatal'
     }
@@ -1196,6 +1231,9 @@ function Invoke-ZZZStage {
     $started  = $false
     $done     = $false
     $failed   = $false
+    # 启动器会先退出，真正在跑的是 .venv 里的 pythonw：用「日志还在长」作为第二层存活依据
+    $lastLogGrow  = Get-Date
+    $launcherGone = $false
 
     while ($true) {
         Start-Sleep -Seconds 5
@@ -1211,6 +1249,7 @@ function Invoke-ZZZStage {
                 if ($len -gt $lastSize) {
                     $chunk = Read-LogChunk -Path $logFile -Offset $lastSize -Length $len
                     $lastSize = $len
+                    $lastLogGrow = Get-Date
                     if ($chunk) {
                         if (-not $started -and ($chunk -match '指令\[ 一条龙 \]|一条龙 节点|执行应用组')) {
                             $started = $true
@@ -1244,8 +1283,10 @@ function Invoke-ZZZStage {
                                        -WaitSec 15 -ButtonLabel '启动一条龙')
         }
 
-        # GUI 模式面板不会自动退出，不能靠进程退出判定完成；只把意外退出当异常
-        if ($proc.HasExited -and -not $done) {
+        # GUI 模式面板不会自动退出，不能靠进程退出判定完成；只把「整个 OneDragon 都不在了」当异常。
+        $zzzAlive = Test-AppAliveByBase -BaseDir $CFG.ZzzBase -SeedPid $proc.Id `
+                                        -ExtraProcNames @('OneDragon-Launcher', 'OneDragon-RuntimeLauncher', 'OneDragon')
+        if (-not $zzzAlive -and ((Get-Date) - $lastLogGrow).TotalSeconds -ge 180) {
             Start-Sleep -Seconds 3
             if (Test-Path $logFile) {
                 try {
@@ -1262,9 +1303,14 @@ function Invoke-ZZZStage {
             if ($done) {
                 Write-Log '  一条龙全部完成' 'OK'
             } else {
-                Write-Log '  OneDragon 面板意外退出' 'WARN'
+                Write-Log '  OneDragon 进程已消失且日志 3 分钟无新增，判定为异常退出' 'WARN'
             }
             break
+        }
+
+        if ($proc.HasExited -and -not $launcherGone) {
+            $launcherGone = $true
+            Write-Log '  启动器进程已退出，改为跟踪 OneDragon 主进程（.venv pythonw）' 'INFO'
         }
 
         if (((Get-Date) - $lastBeat).TotalMinutes -ge 5) {
@@ -1945,7 +1991,7 @@ if ($SelfTest) {
     Write-Log ("  鸣潮阶段      : " + $(if ($RunWuwaStage) { '启用' } else { '暂时移除（路径仍检查，独立测试入口要用）' })) 'INFO'
     Write-Log ("管理员权限：" + (Test-IsAdmin)) 'INFO'
     Write-Log '当前进程状态：' 'INFO'
-    Write-Log ("  OneDragon     : " + (Test-ProcAlive $CFG.ZzzProc)) 'INFO'
+    Write-Log ("  OneDragon     : " + (Test-AppAliveByBase -BaseDir $CFG.ZzzBase -ExtraProcNames @($CFG.ZzzProc))) 'INFO'
     Write-Log ("  绝区零        : " + (Test-ProcAlive $CFG.ZzzGame)) 'INFO'
     Write-Log ("  MuMu 模拟器   : " + (Test-ProcAlive $CFG.MuMuDevice)) 'INFO'
     Write-Log ("  SRC           : " + (Test-ProcAlive 'src')) 'INFO'

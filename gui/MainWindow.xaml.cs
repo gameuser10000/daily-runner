@@ -342,7 +342,9 @@ namespace DailyRunner
             UpdateHeroProgress();
 
             UpdateGameCardIdle("zzz", ToggleZzz.IsChecked == true, done,
-                IsAnyProcessRunning("ZenlessZoneZero", "OneDragon-RuntimeLauncher"),
+                // OneDragon v2.6 起进程名改成 OneDragon-Launcher（真正的面板是 .venv pythonw），
+                // 旧名继续保留以兼容 D:\ZZZ-OD 老安装
+                IsAnyProcessRunning("ZenlessZoneZero", "OneDragon-RuntimeLauncher", "OneDragon-Launcher"),
                 StatusBgZzz, StatusZzz, SubZzz, "完成后自动关闭游戏与软件");
 
             UpdateGameCardIdle("nte", ToggleNte.IsChecked == true, done,
