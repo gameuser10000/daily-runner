@@ -398,6 +398,7 @@ function Convert-Result {
         'crashed'       { '异常退出' }
         'failed'        { '任务异常中止' }
         'stuck'         { '卡死中断' }
+        'partial'       { '部分完成' }
         'fatal'         { '启动失败' }
         'launch-failed' { '无法启动' }
         'missing'       { '程序缺失' }
@@ -524,7 +525,8 @@ function Invoke-AppTaskOnce {
         [string]$LauncherProc = '',
         [string]$TaskName = '',
         [string]$ClickPython = '',
-        [string]$ClickHelper = ''
+        [string]$ClickHelper = '',
+        [switch]$NoForeground
     )
 
     Write-Log "---------------- $Label ----------------" 'STEP'
@@ -572,6 +574,9 @@ function Invoke-AppTaskOnce {
     $sawTaskStart = $false
     $abortAt      = $null
     $abortLine    = $null
+    $nteReportStatus = ''    # ok-nte 日报结果：completed / completed_with_failures / interrupted / already_done
+    $nteReportAt     = $null
+    $failReason   = $null
     $neverReadLog = $true
     $lastShowAt   = (Get-Date).AddSeconds(-30)
     $showNotified = $false
@@ -582,8 +587,6 @@ function Invoke-AppTaskOnce {
 
     while ($true) {
         Start-Sleep -Seconds 3
-        $needShowGame = $false
-
         $cur = Get-LatestLog $LogDir
         if ($cur -and $cur -ne $logFile) { $logFile = $cur; $offset = 0 }
 
@@ -607,6 +610,26 @@ function Invoke-AppTaskOnce {
                         $neverReadLog = $false
                         if ($chunk -match $SUCCESS_PATTERN) { $foundSuccess = $true }
                         if ($chunk -match $NOFRAME_PATTERN) { $needShowGame = $true }
+                        # ok-nte 日报协议：不认 ok-ww 的 "Successfully Executed Task"，
+                        # 它的收尾是「【ok-nte · 日常任务报告】状态: …」+「结束执行日常任务」，
+                        # 然后自己退出（-e）。不识别这个会导致任务早跑完了，脚本却干等到超时。
+                        if ($Label -like 'ok-nte*') {
+                            if ($chunk -match '状态:\s*[^\r\n]*执行完成') {
+                                $nteReportStatus = 'completed'
+                                $nteReportAt = Get-Date
+                            } elseif ($chunk -match '状态:\s*[^\r\n]*执行结束,\s*存在失败') {
+                                $nteReportStatus = 'completed_with_failures'
+                                $nteReportAt = Get-Date
+                            } elseif ($chunk -match '状态:\s*[^\r\n]*异常中断') {
+                                $nteReportStatus = 'interrupted'
+                                $nteReportAt = Get-Date
+                            } elseif ($chunk -match '状态:\s*[^\r\n]*今日已成功') {
+                                $nteReportStatus = 'already_done'
+                                $nteReportAt = Get-Date
+                            } elseif ($chunk -match '结束执行日常任务' -and $nteReportAt) {
+                                $nteReportAt = Get-Date
+                            }
+                        }
                         foreach ($fp in $FATAL_PATTERNS) {
                             if ($chunk -match [regex]::Escape($fp)) { $fatalMsg = $fp }
                         }
@@ -627,7 +650,8 @@ function Invoke-AppTaskOnce {
                         # 过滤掉会无限重复的噪音，剩下的才算"任务有实质进展"
                         $meaning = @($chunk -split "`r?`n" |
                                     Where-Object { $_.Trim() -and $_ -notmatch $NOISE_PATTERN })
-                        if ($meaning.Count -gt 0) { $lastProgress = Get-Date }
+                        if ($meaning.Count -gt 0) { $lastProgress = Get-Date; $needShowGame = $false }
+                        if ($meaning.Count -gt 0) { $showNotified = $false }
 
                         if (-not $abortAt -and $chunk -match $ABORT_PATTERN) {
                             $abortAt   = Get-Date
@@ -667,6 +691,28 @@ function Invoke-AppTaskOnce {
         $alive = Test-PidAlive $appPid
         if (-not $alive) { $deadCount++ } else { $deadCount = 0 }
 
+        if ($nteReportAt -and ((Get-Date) - $nteReportAt).TotalSeconds -ge 30) {
+            # 报告已打印超过 30 秒：看进程是否已按 -e 自行退出
+            if (-not $alive) {
+                if ($nteReportStatus -in @('completed', 'already_done')) {
+                    Write-Log '  异环日常全部完成（报告已生成，软件已自动退出）' 'OK'
+                    return 'success'
+                }
+                if ($nteReportStatus -eq 'completed_with_failures') {
+                    Write-Log '  异环日常部分完成（存在失败项，详见上方报告）' 'WARN'
+                    return 'partial'
+                }
+                Write-Log '  异环日常异常中断（详见上方报告）' 'ERROR'
+                return 'failed'
+            }
+            if (((Get-Date) - $nteReportAt).TotalSeconds -gt 75) {
+                Stop-AppTree -BaseDir $BaseDir -Label $Label
+                if ($nteReportStatus -in @('completed', 'already_done')) { return 'success' }
+                if ($nteReportStatus -eq 'completed_with_failures') { return 'partial' }
+                return 'failed'
+            }
+        }
+
         if ($foundSuccess -and -not $alive) { Write-Log '  任务执行成功，软件已退出' 'OK'; return 'success' }
 
         if ($foundSuccess -and $alive -and ((Get-Date) - $lastActivity).TotalSeconds -gt 60) {
@@ -678,6 +724,8 @@ function Invoke-AppTaskOnce {
         if ($fatalMsg -and -not $alive) { Write-Log "  任务启动失败（$fatalMsg）" 'ERROR'; return 'fatal' }
 
         if ($deadCount -ge 3 -and ((Get-Date) - $lastActivity).TotalSeconds -gt 30) {
+            if ($nteReportStatus -in @('completed', 'already_done')) { Write-Log '  异环日常完成（依据完成报告）' 'OK'; return 'success' }
+            if ($nteReportStatus -eq 'completed_with_failures') { Write-Log '  异环日常部分完成（存在失败项）' 'WARN'; return 'partial' }
             if ($foundSuccess) { Write-Log '  任务完成' 'OK'; return 'success' }
             Write-Log '  软件异常退出，未检测到任务完成标记' 'ERROR'
             return 'crashed'
@@ -693,20 +741,24 @@ function Invoke-AppTaskOnce {
             return 'failed'
         }
 
-        # ---- 抓不到画面兜底：把游戏窗口恢复显示并切到前台 ----
-        # ok-ww 用 WGC 抓帧，游戏被最小化/藏后台时就一直 "no frame"，
-        # 一次性任务 DailyTask 永远不会真正开始，界面看起来就是"没启动"。
-        # 另外实测发现：ok-ww 也可能在"角色加载成功"后整段静默，
-        # 这时日志里根本没有 no frame 行，所以静默超过 90 秒也要主动拉窗口。
+        # ---- 抓不到画面兜底 ----
+        # ok-ww 用 WGC 抓帧，游戏最小化时抓不到帧，需要恢复并切到前台。
+        # 异环（ok-nte）不同：其它软件盖在它上面也能正常跑，只要不最小化。
+        # 传了 -NoForeground（异环固定传）就只取消最小化（SW_SHOWNOACTIVATE），
+        # 绝不切前台、不激活，避免抢走用户正在用的其它软件焦点。
+        # 注意：$needShowGame 不能在循环开头清零，否则每 90 秒都会重新拉一次前台。
         if (-not $needShowGame -and $GameProc -and ((Get-Date) - $lastProgress).TotalSeconds -ge 90) {
             $needShowGame = $true
         }
         if ($needShowGame -and $GameProc -and ((Get-Date) - $lastShowAt).TotalSeconds -ge 20) {
             $lastShowAt = Get-Date
-            $shown = Show-GameWindow -ProcName $GameProc
+            $shown = Show-GameWindow -ProcName $GameProc -NoActivate:$NoForeground
             if ($shown -and -not $showNotified) {
-                # 这段是 ok 框架通用逻辑（ok-ww / ok-nte 都走这里），标签必须用 $Label
-                Write-Log "  $Label 抓不到画面，已把游戏窗口恢复显示并切到前台（后续静默重试）" 'WARN'
+                if ($NoForeground) {
+                    Write-Log '  检测到游戏窗口被最小化，已恢复显示（不切换前台）' 'INFO'
+                } else {
+                    Write-Log "  $Label 抓不到画面，已把游戏窗口恢复显示并切到前台（后续静默重试）" 'WARN'
+                }
                 $showNotified = $true
             }
         }
@@ -752,7 +804,8 @@ function Invoke-AppTask {
         [string]$LauncherProc = '',
         [string]$TaskName = '',
         [string]$ClickPython = '',
-        [string]$ClickHelper = ''
+        [string]$ClickHelper = '',
+        [switch]$NoForeground
     )
 
     $a = @{
@@ -768,6 +821,7 @@ function Invoke-AppTask {
         TaskName     = $TaskName
         ClickPython  = $ClickPython
         ClickHelper  = $ClickHelper
+        NoForeground = $NoForeground
     }
 
     $r = Invoke-AppTaskOnce @a
@@ -1103,21 +1157,18 @@ function Clear-GameProc {
     if ($killed) { Start-Sleep -Seconds 2 }
 }
 
-# 把游戏窗口恢复显示并切到前台。
+# 把游戏窗口恢复显示（默认同时切到前台；-NoActivate 只取消最小化，不抢焦点）。
 # 鸣潮被最小化 / 藏在后台时 WGC 抓不到帧，ok-ww 会一直报
 # 「未连接 / no frame」，一次性任务 DailyTask 就永远起不来。
+# 异环用 -NoActivate：最小化时用 SW_SHOWNOACTIVATE 还原，不触发 SetForegroundWindow / AppActivate。
 # 用 WScript.Shell.AppActivate 唤醒；窗口若最小化则先 ShowWindow(SW_RESTORE)。
 function Show-GameWindow {
-    param([string]$ProcName)
+    param([string]$ProcName, [switch]$NoActivate)
     if (-not $ProcName) { return $false }
     $p = Get-Process -Name $ProcName -ErrorAction SilentlyContinue |
          Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
     if (-not $p) { return $false }
     try {
-        if (-not $script:WshShell) {
-            $script:WshShell = New-Object -ComObject WScript.Shell
-        }
-        # 最小化时先还原，否则 AppActivate 也拿不到画面
         try {
             if (-not $script:WinApiLoaded) {
                 Add-Type -Namespace Win32 -Name Win -MemberDefinition @'
@@ -1131,10 +1182,24 @@ public static extern bool SetForegroundWindow(System.IntPtr hWnd);
                 $script:WinApiLoaded = $true
             }
             $h = [System.IntPtr]$p.MainWindowHandle
-            if ([Win32.Win]::IsIconic($h)) { [void][Win32.Win]::ShowWindow($h, 9) }
+            $iconic = [Win32.Win]::IsIconic($h)
+            if ($NoActivate) {
+                if ($iconic) {
+                    # SW_SHOWNOACTIVATE = 4：恢复显示但不激活、不置前
+                    [void][Win32.Win]::ShowWindow($h, 4)
+                    return $true
+                }
+                return $false
+            }
+            if ($iconic) { [void][Win32.Win]::ShowWindow($h, 9) }
             [void][Win32.Win]::SetForegroundWindow($h)
         } catch {}
-        [void]$script:WshShell.AppActivate($p.Id)
+        if (-not $NoActivate) {
+            if (-not $script:WshShell) {
+                $script:WshShell = New-Object -ComObject WScript.Shell
+            }
+            [void]$script:WshShell.AppActivate($p.Id)
+        }
         return $true
     } catch { return $false }
 }
@@ -2093,7 +2158,7 @@ if ($RunNteStage -and $doneMap.ContainsKey('nte')) {
     Write-Log "【${stageNo}/${stageTotal}】异环 · 日常任务" 'HEAD'
     $r = Invoke-AppTask -Label 'ok-nte（异环）' -PythonExe $CFG.NtePython -WorkDir $CFG.NteWorkDir `
                         -LogDir $CFG.NteLogDir -BaseDir $CFG.NteBase -TaskIndex $CFG.NteTask -TimeoutMin $NteTimeoutMin `
-                        -GameProc $CFG.NteGame
+                        -GameProc $CFG.NteGame -NoForeground
     Close-Game -GameProcs (@($CFG.NteGame) + $CFG.NteLauncher) -WaitSec 90
     Stop-AppTree -BaseDir $CFG.NteBase -Label 'ok-nte'
     $script:Results['异环 日常任务'] = Convert-Result $r
