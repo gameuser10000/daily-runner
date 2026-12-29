@@ -57,6 +57,7 @@ namespace DailyRunner
             _cfg = AppConfig.Load();
 
             SourceInitialized += (_, _) => InitGlass();
+            StateChanged += Window_StateChanged;
 
             ToggleZzz.IsChecked = _cfg.EnableZzz;
             ToggleNte.IsChecked = _cfg.EnableNte;
@@ -169,6 +170,15 @@ namespace DailyRunner
             ApplyGlassLayerTint(_cfg.DarkMode);
             NoiseLayer.Fill = Glass.Noise(_cfg.DarkMode ? 0.55 : 0.4);
             StartBlobMotion();
+            _maxFixHook = Glass.InstallMaximizeFix(this, MinWidth, MinHeight);
+        }
+
+        private HwndSourceHook? _maxFixHook;
+
+        private void Window_StateChanged(object? sender, EventArgs e)
+        {
+            // 最大化时窗口是方角，保留 18 圆角会让四角透出桌面
+            BgLayer.CornerRadius = WindowState == WindowState.Maximized ? new CornerRadius(0) : new CornerRadius(18);
         }
 
         private void ApplyGlassLayerTint(bool dark)

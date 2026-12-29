@@ -86,6 +86,91 @@ namespace DailyRunner
             try { int v = dark ? 1 : 0; DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, ref v, sizeof(int)); } catch { }
         }
 
+        // ---- 最大化边界修正 ----
+        // WindowStyle=None + WindowChrome 的窗口最大化时会按“显示器全屏”而不是“工作区”计算，
+        // 结果盖住任务栏并且四周溢出十几到几十像素。必须在 WM_GETMINMAXINFO 里把
+        // 最大尺寸改成当前显示器的工作区。
+        private const int WM_GETMINMAXINFO = 0x0024;
+        private const int MONITOR_DEFAULTTONEAREST = 2;
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct POINT { public int X; public int Y; }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct MINMAXINFO
+        {
+            public POINT Reserved;
+            public POINT MaxSize;
+            public POINT MaxPosition;
+            public POINT MinTrackSize;
+            public POINT MaxTrackSize;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct MONITORINFO
+        {
+            public int Cb;
+            public RECT Monitor;
+            public RECT Work;
+            public int Flags;
+        }
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr MonitorFromWindow(IntPtr hwnd, int flags);
+
+        [DllImport("user32.dll")]
+        private static extern bool GetMonitorInfo(IntPtr hMonitor, ref MONITORINFO info);
+
+        /// <summary>挂到窗口消息上，返回 delegate 以便调用方保持引用不被回收。</summary>
+        public static HwndSourceHook InstallMaximizeFix(Window window, double minW, double minH)
+        {
+            var src = HwndSource.FromHwnd(new WindowInteropHelper(window).Handle);
+            if (src == null) return null!;
+
+            HwndSourceHook hook = (IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled) =>
+            {
+                if (msg == WM_GETMINMAXINFO)
+                {
+                    try
+                    {
+                        var mmi = Marshal.PtrToStructure<MINMAXINFO>(lParam);
+                        var mi = new MONITORINFO { Cb = Marshal.SizeOf<MONITORINFO>() };
+                        IntPtr mon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+                        if (GetMonitorInfo(mon, ref mi))
+                        {
+                            mmi.MaxPosition.X = mi.Work.Left - mi.Monitor.Left;
+                            mmi.MaxPosition.Y = mi.Work.Top - mi.Monitor.Top;
+                            mmi.MaxSize.X = mi.Work.Right - mi.Work.Left;
+                            mmi.MaxSize.Y = mi.Work.Bottom - mi.Work.Top;
+                            Marshal.StructureToPtr(mmi, lParam, true);
+                        }
+                        mmi.MinTrackSize.X = (int)(minW * GetDpi(hwnd) / 96.0);
+                        mmi.MinTrackSize.Y = (int)(minH * GetDpi(hwnd) / 96.0);
+                        Marshal.StructureToPtr(mmi, lParam, true);
+                    }
+                    catch { }
+                }
+                return IntPtr.Zero;
+            };
+            src.AddHook(hook);
+            return hook;
+        }
+
+        private static double GetDpi(IntPtr hwnd)
+        {
+            try
+            {
+                var src = HwndSource.FromHwnd(hwnd);
+                var target = src?.CompositionTarget;
+                if (target != null) return target.TransformToDevice.M11 * 96.0;
+            }
+            catch { }
+            return 96.0;
+        }
+
         private static ImageBrush? _noise;
 
         /// <summary>
