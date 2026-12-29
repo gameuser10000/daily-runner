@@ -2,6 +2,10 @@
 
 四游戏全自动日常串跑的桌面软件 + 核心脚本。原本开发于 `C:\Users\25034\WorkBuddy AI\2026-10-23-22-57-02\一键日常`，2026-12-28 该目录被一次 C 盘清理误删，本仓库是逐字节还原后的副本，并已迁出 C 盘到 `E:\一键日常`。
 
+| 浅色 | 深色 |
+| --- | --- |
+| ![light](docs/截图/浅色主题.png) | ![dark](docs/截图/深色主题.png) |
+
 ## 运行流程
 
 默认顺序：**绝区零 → 异环 → 白银之城 → 崩铁**（鸣潮 2026-12-15 起按操作者要求停用，代码与入口保留）。
@@ -17,7 +21,7 @@
 | `run-daily.ps1` | 核心编排脚本（约 2140 行），全部阶段逻辑都在这里 |
 | `app\一键日常.exe` | WPF 桌面程序（.NET 7 单文件），封装 `run-daily.ps1`，带 UAC 提权清单 |
 | `app\daily-runner-config.json` | 程序本机配置（`ScriptPath` 等，已在 `.gitignore` 中） |
-| `gui\` | 桌面程序源码（`DailyRunner.csproj`），可重新构建 |
+| `gui\` | 桌面程序源码（WPF，Telegram 液态玻璃 UI），可重新构建 |
 | `click-start-one-dragon.py` | 绝区零：识别并点 OneDragon 面板的「启动一条龙」，带补点看门狗 |
 | `click-run-task.py` | 鸣潮：点 ok-ww 界面的「运行任务」按钮 |
 | `click-login-connect.py` | 鸣潮：点登录界面「✧ 点击连接 ✧」，并支持 `--dismiss-popup` 消月卡弹窗 |
@@ -52,8 +56,23 @@ powershell -NoProfile -ExecutionPolicy Bypass -File E:\一键日常\run-daily.ps
 
 ```powershell
 cd E:\一键日常\gui
+# 正式版：清单为 requireAdministrator，双击会走 UAC
 dotnet publish -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o ..\app
+
+# 只想看界面、不想每次弹 UAC：用随仓库带的 asInvoker 测试清单
+dotnet publish -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true `
+  -p:ApplicationManifest=test.manifest -o ..\..\tmp-ui
 ```
+
+## 界面说明
+
+- 左侧是串跑列表，每张卡片一个游戏：开关决定是否加入本次串跑，「单跑」只跑这一个；
+  徽章会显示 `待执行 / 运行中 / 今日已完成 (时间) / 已停用`。
+- 顶部进度条统计当前周期（每日 04:00 刷新）已完成的阶段数。
+- 三个选项胶囊对应脚本参数：`强制重跑 (-Force)`、`成功后自动关闭 (-AutoClose)`、`打开后自动开始`。
+- 当前正在跑的阶段卡片会亮起主题色边框。
+- 玻璃效果用 Windows 11 的 DWM 系统背景（Acrylic，22H2+；否则退到 Mica，再否则自绘渐变），
+  叠上缓慢流动的彩色光斑与颗粒噪点，实现「液态玻璃」质感；Windows 10 也能正常显示。
 
 需要 .NET 7 SDK（`dotnet --list-sdks` 里有 `7.0.x`）。
 
@@ -67,6 +86,16 @@ dotnet publish -c Release -r win-x64 --self-contained false -p:PublishSingleFile
 - `使用说明.txt` 28,018 / `detect-wuwa-state.py` 19,798 / `click-login-connect.py` 9,449 / `click-start-one-dragon.py` 8,848 / `click-run-task.py` 9,120 / `close-wuwa.ps1` 3,509 / `test-wuwa-start.ps1` 14,602 → 全部字节数吻合
 - `login-connect-tpl.png` → 按原始裁剪参数从留存截图重新生成，22,692 字节
 - `app\一键日常.exe` → 使用留存的 2026-12-25 构建产物（263,741 字节）
+- 还原版 exe 已在后续提交中被重做的液态玻璃 UI 版本取代，旧版仍保存在 git 历史里
+
+## 还原后新增的改动
+
+- **界面重做**：WPF 桌面程序改成 Telegram 风格的液态玻璃 UI（Mica/Acrylic 系统背景 + 流动光斑 +
+  颗粒噪点 + 玻璃卡片 + 渐变开关），浅色 / 深色两套主题，功能与参数与旧版完全一致。
+- **OneDragon 路径自动探测**：一条龙已从 `D:\ZZZ-OD\OneDragon-RuntimeLauncher.exe`
+  迁到 `D:\ZZZ-OneDragon\OneDragon-Launcher.exe`，脚本会按候选路径自动选中实际存在的那个。
+- **模板图读取修复**：`cv2.imread` 读不了含中文的路径，改为 `np.fromfile` + `cv2.imdecode`，
+  否则「点击连接」模板匹配会静默失效。
 
 `-SelfTest` 已通过（除 OneDragon 迁移后需自动探测的路径外，全部检查项 OK）。
 

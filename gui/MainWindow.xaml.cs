@@ -12,6 +12,7 @@ using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Threading;
 
 namespace DailyRunner
@@ -38,23 +39,24 @@ namespace DailyRunner
         private static SolidColorBrush Hex(string hex) =>
             (SolidColorBrush)new BrushConverter().ConvertFromString(hex)!;
 
-        // Theme-aware semantic log brushes
-        private Brush LogDefault => _cfg.DarkMode ? Hex("#E5E3DC") : Hex("#2D2C29");
-        private Brush LogMuted   => _cfg.DarkMode ? Hex("#8C8A82") : Hex("#8C8A82");
-        private Brush LogAccent  => _cfg.DarkMode ? Hex("#E28567") : Hex("#C45D3E");
-        private Brush LogGreen   => _cfg.DarkMode ? Hex("#6CC497") : Hex("#266D49");
-        private Brush LogAmber   => _cfg.DarkMode ? Hex("#E5B567") : Hex("#A6631B");
-        private Brush LogRed     => _cfg.DarkMode ? Hex("#E87B7B") : Hex("#B83B3B");
+        // Theme-aware semantic log brushes（Telegram 深 / 浅玻璃配色）
+        private Brush LogDefault => _cfg.DarkMode ? Hex("#DCE6F0") : Hex("#1B2733");
+        private Brush LogMuted   => _cfg.DarkMode ? Hex("#8395A7") : Hex("#8496A6");
+        private Brush LogAccent  => _cfg.DarkMode ? Hex("#72B8FF") : Hex("#1E7BCC");
+        private Brush LogGreen   => _cfg.DarkMode ? Hex("#5BD690") : Hex("#1B9C57");
+        private Brush LogAmber   => _cfg.DarkMode ? Hex("#F3C071") : Hex("#B4761B");
+        private Brush LogRed     => _cfg.DarkMode ? Hex("#FF8A8A") : Hex("#C62F35");
 
         private Brush CardBorderNormal  => (Brush)Application.Current.Resources["BorderHairline"];
         private Brush CardBorderRunning => (Brush)Application.Current.Resources["AccentPrimary"];
+        private Brush CardGlowRunning   => (Brush)Application.Current.Resources["AccentSoft"];
 
         public MainWindow()
         {
             InitializeComponent();
             _cfg = AppConfig.Load();
 
-            SourceInitialized += (_, _) => UpdateTitleBarTheme(_cfg.DarkMode);
+            SourceInitialized += (_, _) => InitGlass();
 
             ToggleZzz.IsChecked = _cfg.EnableZzz;
             ToggleNte.IsChecked = _cfg.EnableNte;
@@ -92,54 +94,149 @@ namespace DailyRunner
             var res = Application.Current.Resources;
             if (dark)
             {
-                // Claude Warm Charcoal Dark
-                res["BgPage"]         = Hex("#21201E");
-                res["BgSurface"]      = Hex("#2B2A27");
-                res["BgSubtle"]       = Hex("#33322E");
-                res["BgTerminal"]     = Hex("#1A1917");
-                res["BgHover"]        = Hex("#3B3935");
-                res["BorderHairline"] = Hex("#3C3B36");
-                res["BorderStrong"]   = Hex("#504E48");
-                res["TextPrimary"]    = Hex("#F0EFEA");
-                res["TextSecondary"]  = Hex("#A8A69E");
-                res["TextMuted"]      = Hex("#7A7871");
-                res["AccentPrimary"]  = Hex("#D97757");
-                res["AccentHover"]    = Hex("#E38668");
-                res["AccentPressed"]  = Hex("#C56445");
-                res["AccentSoft"]     = Hex("#3D2922");
-                res["DangerBg"]       = Hex("#C94A4A");
-                res["DangerHover"]    = Hex("#B03B3B");
-                res["SwitchOffTrack"] = Hex("#474540");
-                res["SwitchThumb"]    = Hex("#F0EFEA");
+                // Telegram Night — 深蓝灰玻璃
+                res["BgPage"]           = Hex("#0E1621");
+                res["GlassFill"]        = Hex("#B01B2735");
+                res["GlassFillStrong"]  = Hex("#D922303E");
+                res["GlassFillSoft"]    = Hex("#731F2C3A");
+                res["GlassBorder"]      = Hex("#3DFFFFFF");
+                res["GlassHighlight"]   = Hex("#1FFFFFFF");
+                res["BgSurface"]        = Hex("#17212B");
+                res["BgSubtle"]         = Hex("#1D2836");
+                res["BgTerminal"]       = Hex("#A6101A24");
+                res["BgHover"]          = Hex("#253444");
+                res["BorderHairline"]   = Hex("#3A4B5C");
+                res["BorderStrong"]     = Hex("#516679");
+                res["TextPrimary"]      = Hex("#F1F5F8");
+                res["TextSecondary"]    = Hex("#B4C2CE");
+                res["TextMuted"]        = Hex("#8395A7");
+                res["AccentPrimary"]    = Hex("#3390EC");
+                res["AccentHover"]      = Hex("#4FA3FF");
+                res["AccentPressed"]    = Hex("#2B81D4");
+                res["AccentSoft"]       = Hex("#3D3390EC");
+                res["Accent2"]          = Hex("#8774E1");
+                res["DangerBg"]         = Hex("#E5393F");
+                res["DangerHover"]      = Hex("#F0575C");
+                res["SwitchOffTrack"]   = Hex("#5C6E80");
+                res["SwitchThumb"]      = Hex("#F1F5F8");
+                res["GlowAccent"]       = Hex("#663390EC");
                 ThemeToggleBtn.Content = "☀ 浅色";
             }
             else
             {
-                // Claude Warm Alabaster Light (Signature)
-                res["BgPage"]         = Hex("#FAF9F5");
-                res["BgSurface"]      = Hex("#FFFFFF");
-                res["BgSubtle"]       = Hex("#F2F0E8");
-                res["BgTerminal"]     = Hex("#F5F4EE");
-                res["BgHover"]        = Hex("#EAE7DC");
-                res["BorderHairline"] = Hex("#E6E4DC");
-                res["BorderStrong"]   = Hex("#D4D1C7");
-                res["TextPrimary"]    = Hex("#141413");
-                res["TextSecondary"]  = Hex("#5E5D59");
-                res["TextMuted"]      = Hex("#8C8A82");
-                res["AccentPrimary"]  = Hex("#D97757");
-                res["AccentHover"]    = Hex("#C56445");
-                res["AccentPressed"]  = Hex("#B15437");
-                res["AccentSoft"]     = Hex("#FBECE6");
-                res["DangerBg"]       = Hex("#C24646");
-                res["DangerHover"]    = Hex("#A73838");
-                res["SwitchOffTrack"] = Hex("#DDDAD0");
-                res["SwitchThumb"]    = Hex("#FFFFFF");
+                // Telegram Day — 冷白蓝玻璃
+                res["BgPage"]           = Hex("#EAF0F8");
+                res["GlassFill"]        = Hex("#A6FFFFFF");
+                res["GlassFillStrong"]  = Hex("#CCFFFFFF");
+                res["GlassFillSoft"]    = Hex("#73FFFFFF");
+                res["GlassBorder"]      = Hex("#66FFFFFF");
+                res["GlassHighlight"]   = Hex("#99FFFFFF");
+                res["BgSurface"]        = Hex("#FFFFFF");
+                res["BgSubtle"]         = Hex("#EDF1F7");
+                res["BgTerminal"]       = Hex("#A8FFFFFF");
+                res["BgHover"]          = Hex("#DCEBF9");
+                res["BorderHairline"]   = Hex("#339AA9BC");
+                res["BorderStrong"]     = Hex("#598494A8");
+                res["TextPrimary"]      = Hex("#0E1621");
+                res["TextSecondary"]    = Hex("#4E5F70");
+                res["TextMuted"]        = Hex("#8496A6");
+                res["AccentPrimary"]    = Hex("#3390EC");
+                res["AccentHover"]      = Hex("#2B81D4");
+                res["AccentPressed"]    = Hex("#2470BC");
+                res["AccentSoft"]       = Hex("#333390EC");
+                res["Accent2"]          = Hex("#8774E1");
+                res["DangerBg"]         = Hex("#E5393F");
+                res["DangerHover"]      = Hex("#C92F35");
+                res["SwitchOffTrack"]   = Hex("#40A6B4C4");
+                res["SwitchThumb"]      = Hex("#FFFFFF");
+                res["GlowAccent"]       = Hex("#4D3390EC");
                 ThemeToggleBtn.Content = "☾ 深色";
             }
 
             UpdateTitleBarTheme(dark);
             UpdateAdminBadge();
+            ApplyGlassLayerTint(dark);
             if (!_isInitializing) RefreshStatus();
+        }
+
+        /// <summary>
+        /// 挂上系统背景（Acrylic / Mica）后把底板改成半透明，让桌面模糊真正透出来；
+        /// 不支持时退回不透明的自绘渐变，界面不会出现黑洞。
+        /// </summary>
+        private void InitGlass()
+        {
+            Glass.Apply(this, _cfg.DarkMode);
+            ApplyGlassLayerTint(_cfg.DarkMode);
+            NoiseLayer.Fill = Glass.Noise(_cfg.DarkMode ? 0.55 : 0.4);
+            StartBlobMotion();
+        }
+
+        private void ApplyGlassLayerTint(bool dark)
+        {
+            if (Glass.BackdropLevel == 2)
+            {
+                // 真模糊：底板只留极淡染色，颗粒感交给 NoiseLayer
+                BgLayer.Background = new SolidColorBrush(dark ? Color.FromArgb(0x59, 0x0E, 0x16, 0x21)
+                                                              : Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF));
+            }
+            else if (Glass.BackdropLevel == 1)
+            {
+                BgLayer.Background = new SolidColorBrush(dark ? Color.FromArgb(0x8C, 0x0E, 0x16, 0x21)
+                                                              : Color.FromArgb(0x80, 0xF4, 0xF8, 0xFC));
+            }
+            else
+            {
+                var g = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(1, 1) };
+                if (dark)
+                {
+                    g.GradientStops.Add(new GradientStop(Color.FromRgb(0x0E, 0x16, 0x21), 0));
+                    g.GradientStops.Add(new GradientStop(Color.FromRgb(0x17, 0x24, 0x33), 0.55));
+                    g.GradientStops.Add(new GradientStop(Color.FromRgb(0x1D, 0x22, 0x38), 1));
+                }
+                else
+                {
+                    g.GradientStops.Add(new GradientStop(Color.FromRgb(0xF2, 0xF6, 0xFB), 0));
+                    g.GradientStops.Add(new GradientStop(Color.FromRgb(0xE7, 0xEE, 0xF8), 0.5));
+                    g.GradientStops.Add(new GradientStop(Color.FromRgb(0xEF, 0xF0, 0xFA), 1));
+                }
+                BgLayer.Background = g;
+            }
+        }
+
+        /// <summary>四团光斑以不同周期缓慢游动，形成“液态”呼吸感。</summary>
+        private void StartBlobMotion()
+        {
+            AnimateBlob(Blob1, 90, 40, 40, 120, 26);
+            AnimateBlob(Blob2, -110, 60, 70, -140, 34);
+            AnimateBlob(Blob3, 120, -70, -80, 90, 30);
+            AnimateBlob(Blob4, -70, -110, 90, 60, 40);
+            AnimateBlob(Blob5, 140, -90, -60, 110, 46);
+        }
+
+        private static void AnimateBlob(TranslateTransform t, double x1, double x2, double y1, double y2, double seconds)
+        {
+            var sb = new Storyboard { RepeatBehavior = RepeatBehavior.Forever };
+            var ease = new SineEase { EasingMode = EasingMode.EaseInOut };
+
+            var ax = new DoubleAnimationUsingKeyFrames { Duration = TimeSpan.FromSeconds(seconds) };
+            ax.KeyFrames.Add(new EasingDoubleKeyFrame(0, KeyTime.FromPercent(0)) { EasingFunction = ease });
+            ax.KeyFrames.Add(new EasingDoubleKeyFrame(x1, KeyTime.FromPercent(0.33)) { EasingFunction = ease });
+            ax.KeyFrames.Add(new EasingDoubleKeyFrame(x2, KeyTime.FromPercent(0.66)) { EasingFunction = ease });
+            ax.KeyFrames.Add(new EasingDoubleKeyFrame(0, KeyTime.FromPercent(1)) { EasingFunction = ease });
+            Storyboard.SetTarget(ax, t);
+            Storyboard.SetTargetProperty(ax, new PropertyPath(TranslateTransform.XProperty));
+            sb.Children.Add(ax);
+
+            var ay = new DoubleAnimationUsingKeyFrames { Duration = TimeSpan.FromSeconds(seconds) };
+            ay.KeyFrames.Add(new EasingDoubleKeyFrame(0, KeyTime.FromPercent(0)) { EasingFunction = ease });
+            ay.KeyFrames.Add(new EasingDoubleKeyFrame(y1, KeyTime.FromPercent(0.33)) { EasingFunction = ease });
+            ay.KeyFrames.Add(new EasingDoubleKeyFrame(y2, KeyTime.FromPercent(0.66)) { EasingFunction = ease });
+            ay.KeyFrames.Add(new EasingDoubleKeyFrame(0, KeyTime.FromPercent(1)) { EasingFunction = ease });
+            Storyboard.SetTarget(ay, t);
+            Storyboard.SetTargetProperty(ay, new PropertyPath(TranslateTransform.YProperty));
+            sb.Children.Add(ay);
+
+            sb.Begin();
         }
 
         private void UpdateTitleBarTheme(bool dark)
@@ -148,8 +245,8 @@ namespace DailyRunner
             {
                 var hwnd = new WindowInteropHelper(this).Handle;
                 if (hwnd == IntPtr.Zero) return;
-                int val = dark ? 1 : 0;
-                DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, ref val, sizeof(int));
+                Glass.SetImmersiveDark(hwnd, dark);
+                Dispatcher.BeginInvoke(new Action(() => Glass.Apply(this, dark)), DispatcherPriority.Background);
             }
             catch { }
         }
@@ -232,6 +329,7 @@ namespace DailyRunner
 
             var done = ReadDoneMap();
             ResetCardBorders();
+            UpdateHeroProgress();
 
             UpdateGameCardIdle("zzz", ToggleZzz.IsChecked == true, done,
                 IsAnyProcessRunning("ZenlessZoneZero", "OneDragon-RuntimeLauncher"),
@@ -248,7 +346,7 @@ namespace DailyRunner
             UpdateGameCardIdle("wuwa", ToggleWuwa.IsChecked == true, done,
                 IsAnyProcessRunning("Client-Win64-Shipping"),
                 StatusBgWuwa, StatusWuwa, SubWuwa,
-                ToggleWuwa.IsChecked == true ? "先启游戏本体，再点 ok-ww 运行任务" : "已关闭，打开开关即可加入串跑");
+                ToggleWuwa.IsChecked == true ? "先启游戏本体，再开 ok-ww" : "已停用 · 开开关即加入串跑");
 
             bool srcAlive = IsAnyProcessRunning("src");
             bool mumuAlive = IsAnyProcessRunning("MuMuNxDevice");
@@ -266,16 +364,47 @@ namespace DailyRunner
             bool d = _cfg.DarkMode;
             (string b, string f) = tone switch
             {
-                BadgeTone.Success => d ? ("#1F3328", "#6CC497") : ("#E6F2EB", "#266D49"),
-                BadgeTone.Info    => d ? ("#23303B", "#7FB4D6") : ("#EAF2F7", "#2F6485"),
-                BadgeTone.Running => d ? ("#3D2922", "#E89376") : ("#FBECE6", "#C45D3E"),
-                BadgeTone.Danger  => d ? ("#3D2222", "#E87B7B") : ("#FCEAEA", "#B83B3B"),
-                BadgeTone.Muted   => d ? ("#302F2B", "#7A7871") : ("#F2F0E8", "#8C8A82"),
-                _                 => d ? ("#33322E", "#B4B2AA") : ("#F2F0E8", "#5E5D59")
+                BadgeTone.Success => d ? ("#332B7A4F", "#6FE0A0") : ("#331B9C57", "#12813F"),
+                BadgeTone.Info    => d ? ("#33245A8A", "#8CC8FF") : ("#333390EC", "#1E72BE"),
+                BadgeTone.Running => d ? ("#388774E1", "#C9BEFF") : ("#338774E1", "#5A48B8"),
+                BadgeTone.Danger  => d ? ("#38E5393F", "#FF9A9E") : ("#33C62F35", "#B02429"),
+                BadgeTone.Muted   => d ? ("#2AFFFFFF", "#8395A7") : ("#260E1621", "#8496A6"),
+                _                 => d ? ("#33FFFFFF", "#B4C2CE") : ("#1A0E1621", "#4E5F70")
             };
             bg.Background = Hex(b);
             txt.Text = text;
             txt.Foreground = Hex(f);
+        }
+
+        /// <summary>顶部进度：统计本周期已完成的阶段数，进度条用宽度动画而不是缩放，避免圆角变形。</summary>
+        private void UpdateHeroProgress()
+        {
+            var done = ReadDoneMap();
+            int n = 0;
+            if (done.ContainsKey("zzz")) n++;
+            if (done.ContainsKey("nte")) n++;
+            if (done.ContainsKey("sp")) n++;
+            if (done.ContainsKey("wuwa")) n++;
+            if (done.ContainsKey("src")) n++;
+            DoneCountText.Text = $"{n} / 5";
+            LayoutProgress(n / 5.0);
+        }
+
+        private void LayoutProgress(double fraction)
+        {
+            double target = Math.Max(0, Math.Min(1, fraction)) * ProgressTrack.ActualWidth;
+            var cur = ProgressFill.Width;
+            var anim = new DoubleAnimation(cur, target, TimeSpan.FromMilliseconds(420))
+            {
+                EasingFunction = new SineEase { EasingMode = EasingMode.EaseOut }
+            };
+            ProgressFill.BeginAnimation(Border.WidthProperty, anim);
+        }
+
+        private void ProgressTrack_SizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            if (double.TryParse(DoneCountText.Text?.Split('/')[0].Trim(), out double n))
+                LayoutProgress(n / 5.0);
         }
 
         private void UpdateGameCardIdle(
@@ -316,12 +445,31 @@ namespace DailyRunner
             CardSp.BorderBrush = CardBorderNormal;
             CardWuwa.BorderBrush = CardBorderNormal;
             CardSrc.BorderBrush = CardBorderNormal;
+            var idle = (Brush)Application.Current.Resources["GlassFillSoft"];
+            CardZzz.Background = idle;
+            CardNte.Background = idle;
+            CardSp.Background = idle;
+            CardWuwa.Background = idle;
+            CardSrc.Background = idle;
+        }
+
+        /// <summary>当前阶段：边框换成主题色 + 卡片轻微抬起发光。</summary>
+        private void HighlightCard(Border card)
+        {
+            ResetCardBorders();
+            card.BorderBrush = CardBorderRunning;
+            card.Background = CardGlowRunning;
+            UpdateHeroProgress();
         }
 
         private void SetRunningUiState(bool running, string stateLabel)
         {
             RunStateText.Text = stateLabel;
             RunDot.Fill = running ? LogAccent : LogMuted;
+            HeroTitle.Text = running ? "日常正在串跑" : "四游戏全自动串跑";
+            HeroSub.Text = running
+                ? "保持窗口打开可实时查看日志，每个阶段完成后自动接下一个"
+                : "绝区零 → 异环 → 白银之城 → 崩铁，跑完自动接下一个";
 
             if (running)
             {
@@ -488,32 +636,27 @@ namespace DailyRunner
         {
             if (line.Contains("】绝区零"))
             {
-                ResetCardBorders();
-                CardZzz.BorderBrush = CardBorderRunning;
+                HighlightCard(CardZzz);
                 SetBadgeTone(StatusBgZzz, StatusZzz, "运行中...", BadgeTone.Running);
             }
             else if (line.Contains("】异环"))
             {
-                ResetCardBorders();
-                CardNte.BorderBrush = CardBorderRunning;
+                HighlightCard(CardNte);
                 SetBadgeTone(StatusBgNte, StatusNte, "运行中...", BadgeTone.Running);
             }
             else if (line.Contains("】白银之城"))
             {
-                ResetCardBorders();
-                CardSp.BorderBrush = CardBorderRunning;
+                HighlightCard(CardSp);
                 SetBadgeTone(StatusBgSp, StatusSp, "运行中...", BadgeTone.Running);
             }
             else if (line.Contains("】鸣潮"))
             {
-                ResetCardBorders();
-                CardWuwa.BorderBrush = CardBorderRunning;
+                HighlightCard(CardWuwa);
                 SetBadgeTone(StatusBgWuwa, StatusWuwa, "运行中...", BadgeTone.Running);
             }
             else if (line.Contains("】崩铁"))
             {
-                ResetCardBorders();
-                CardSrc.BorderBrush = CardBorderRunning;
+                HighlightCard(CardSrc);
                 SetBadgeTone(StatusBgSrc, StatusSrc, "启动中...", BadgeTone.Running);
             }
 
@@ -546,12 +689,14 @@ namespace DailyRunner
                 _sawFailureInSummary = true;
                 SetBadgeTone(bg, txt, status, BadgeTone.Danger);
             }
+            UpdateHeroProgress();
         }
 
         private void AppendLog(string text, Brush brush)
         {
             _rawLog.AppendLine(text);
             var doc = LogBox.Document;
+            LogHint.Visibility = Visibility.Collapsed;
             if (_logLineCount >= MaxLogLines && doc.Blocks.FirstBlock != null)
                 doc.Blocks.Remove(doc.Blocks.FirstBlock);
             else
@@ -572,6 +717,7 @@ namespace DailyRunner
             _rawLog.Clear();
             _logLineCount = 0;
             LogCountText.Text = "· 0 行";
+            LogHint.Visibility = Visibility.Visible;
         }
 
         private void StopRunningProcess()
@@ -781,6 +927,25 @@ namespace DailyRunner
         }
 
         private void ClearLogBtn_Click(object sender, RoutedEventArgs e) => ClearLog();
+
+        // ==================== 自绘标题栏 ====================
+
+        private void TitleBar_MouseDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
+        {
+            if (e.ClickCount == 2)
+            {
+                Window_Maximize_Click(sender, e);
+                return;
+            }
+            try { DragMove(); } catch { }
+        }
+
+        private void Window_Minimize_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
+
+        private void Window_Maximize_Click(object sender, RoutedEventArgs e) =>
+            WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+
+        private void Window_Close_Click(object sender, RoutedEventArgs e) => Close();
 
         private void Window_Closing(object sender, CancelEventArgs e)
         {

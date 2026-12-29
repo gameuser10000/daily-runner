@@ -16,3 +16,6 @@ gui/publish/
 
 # 本机配置（含绝对路径，各机自定）
 app/daily-runner-config.json
+
+# 调试符号
+*.pdb
