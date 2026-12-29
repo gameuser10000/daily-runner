@@ -57,7 +57,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File E:\一键日常\run-daily.ps
 ```powershell
 cd E:\一键日常\gui
 # 正式版：清单为 requireAdministrator，双击会走 UAC
-dotnet publish -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o ..\app
+# 注意显式带上 -p:ApplicationManifest，否则切过测试清单后 obj/ 里的缓存会让正式版
+# 也带上 asInvoker（那样就关不掉提权运行的游戏进程）
+dotnet publish -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true `
+  -p:ApplicationManifest=app.manifest -o ..\app
 
 # 只想看界面、不想每次弹 UAC：用随仓库带的 asInvoker 测试清单
 dotnet publish -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true `
