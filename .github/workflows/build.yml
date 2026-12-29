@@ -1,0 +1,105 @@
+name: 构建一键日常
+
+on:
+  push:
+    branches: [master, main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    # WPF 只能在 Windows 上构建
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 .NET 7 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '7.0.x'
+
+      - name: 构建（依赖框架版单文件）
+        run: >
+          dotnet publish gui/DailyRunner.csproj -c Release -r win-x64
+          --self-contained false -p:PublishSingleFile=true
+          -p:ApplicationManifest=app.manifest
+          -o out/framework-dependent
+
+      # 显式传 app.manifest：requireAdministrator 丢了的话软件关不掉提权运行的游戏进程
+      - name: 校验执行级别仍是 requireAdministrator
+        shell: pwsh
+        run: |
+          $exe = 'out/framework-dependent/一键日常.exe'
+          if (-not (Test-Path $exe)) { Write-Error "没有产出 exe"; exit 1 }
+          Add-Type @'
+          using System;using System.Runtime.InteropServices;using System.Text;
+          public static class Res{
+          [DllImport("kernel32.dll",SetLastError=true)] static extern IntPtr LoadLibraryEx(string f,IntPtr h,uint fl);
+          [DllImport("kernel32.dll")] static extern IntPtr FindResource(IntPtr m,IntPtr n,IntPtr t);
+          [DllImport("kernel32.dll")] static extern IntPtr LoadResource(IntPtr m,IntPtr r);
+          [DllImport("kernel32.dll")] static extern IntPtr LockResource(IntPtr d);
+          [DllImport("kernel32.dll")] static extern uint SizeofResource(IntPtr m,IntPtr r);
+          public static string M(string p){IntPtr m=LoadLibraryEx(p,IntPtr.Zero,0x12);if(m==IntPtr.Zero)return "LOADFAIL";
+          IntPtr r=FindResource(m,new IntPtr(1),new IntPtr(24));if(r==IntPtr.Zero)return "NO_MANIFEST";
+          byte[] b=new byte[SizeofResource(m,r)];Marshal.Copy(LockResource(LoadResource(m,r)),b,0,b.Length);
+          return Encoding.UTF8.GetString(b);} }
+          '@
+          $txt = [Res]::M((Resolve-Path $exe).Path)
+          if ($txt -notmatch 'level="requireAdministrator"') {
+            Write-Error "清单不是 requireAdministrator：$($txt.Substring(0,[Math]::Min(200,$txt.Length)))"
+            exit 1
+          }
+          Write-Output "OK requireAdministrator"
+
+      - name: 上传依赖框架版
+        uses: actions/upload-artifact@v4
+        with:
+          name: daily-runner-framework-dependent
+          path: out/framework-dependent/一键日常.exe
+          if-no-files-found: error
+
+      - name: 构建自包含版（打标签时）
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: >
+          dotnet publish gui/DailyRunner.csproj -c Release -r win-x64
+          --self-contained true -p:PublishSingleFile=true
+          -p:ApplicationManifest=app.manifest
+          -o out/self-contained
+
+      - name: 上传自包含版
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: actions/upload-artifact@v4
+        with:
+          name: daily-runner-self-contained
+          path: out/self-contained/一键日常.exe
+          if-no-files-found: error
+
+  lint:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: PowerShell 语法检查
+        shell: pwsh
+        run: |
+          $fail = 0
+          Get-ChildItem -Recurse -Include *.ps1 | ForEach-Object {
+            $e = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$null, [ref]$e)
+            if ($e.Count -gt 0) { $fail = 1; Write-Output "$($_.Name): $($e[0].Message)" } else { Write-Output "$($_.Name): OK" }
+          }
+          exit $fail
+
+      - name: Python 语法检查
+        shell: pwsh
+        run: |
+          $fail = 0
+          Get-ChildItem -Recurse -Include *.py | ForEach-Object {
+            $r = & python -c "import ast,sys; ast.parse(open(sys.argv[1],encoding='utf-8').read())" $_.FullName 2>&1
+            if ($LASTEXITCODE -ne 0) { $fail = 1; Write-Output "$($_.Name): $r" } else { Write-Output "$($_.Name): OK" }
+          }
+          exit $fail

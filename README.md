@@ -54,6 +54,17 @@ powershell -NoProfile -ExecutionPolicy Bypass -File E:\一键日常\run-daily.ps
 
 ## 重新构建桌面程序
 
+最省事的方式是仓库根目录的一键脚本（会先清 `obj/bin` 避免清单缓存，构建完自动校验内嵌清单）：
+
+```powershell
+cd E:\一键日常
+.\build.ps1              # 正式版 -> app\一键日常.exe（requireAdministrator）
+.\build.ps1 -Preview     # 预览版 -> tmp-ui\（asInvoker，双击不弹 UAC，用来看界面）
+.\build.ps1 -SelfContained   # 免装 .NET 运行时的版本
+```
+
+手动构建：
+
 ```powershell
 cd E:\一键日常\gui
 # 正式版：清单为 requireAdministrator，双击会走 UAC
@@ -66,6 +77,12 @@ dotnet publish -c Release -r win-x64 --self-contained false -p:PublishSingleFile
 dotnet publish -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true `
   -p:ApplicationManifest=test.manifest -o ..\..\tmp-ui
 ```
+
+## CI
+
+`.github/workflows/build.yml`：每次 push / PR 在 `windows-latest` 上构建依赖框架版单文件 exe，
+并校验内嵌清单确实是 `requireAdministrator`（清单被缓存改错是最容易踩的坑），产物以 artifact 形式提供；
+打 `v*` 标签时额外产出免运行时的自包含版。同时有一个 lint 任务对所有 `.ps1` / `.py` 做语法检查。
 
 ## 界面说明
 
